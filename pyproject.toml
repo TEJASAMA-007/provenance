@@ -22,11 +22,14 @@ embed = ["sentence-transformers>=3.0", "torch>=2.2"]
 docling = ["docling>=2.0"]
 # Postgres + pgvector store
 pg = ["psycopg[binary]>=3.1", "pgvector>=0.3"]
+# MCP server (Model Context Protocol)
+mcp = ["mcp>=2.0"]
 dev = ["pytest>=8.0", "reportlab>=4.0"]
-all = ["provenance[embed,docling,pg,dev]"]
+all = ["provenance[embed,docling,pg,mcp,dev]"]
 
 [project.scripts]
 provenance = "provenance.cli:cli"
+provenance-mcp = "provenance.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
