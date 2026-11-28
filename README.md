@@ -54,3 +54,4 @@ pytest
 - [ ] Phase 2: answers with page citations, scored for faithfulness
 - [ ] Phase 3: FastAPI + UI, Docker Compose, live demo
 - [ ] Phase 4: hybrid search (BM25 + vectors), reranker, table questions via DuckDB
+- [ ] MCP server: expose search over your documents to Claude, Cursor and other MCP clients
