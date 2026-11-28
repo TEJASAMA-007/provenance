@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "provenance"
+version = "0.1.0"
+description = "Document Q&A with RAG where every answer is traced to its source page, built evaluation-first"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "pdfplumber>=0.11",
+    "scikit-learn>=1.4",
+    "click>=8.1",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+# Real embeddings (Qwen3-Embedding-0.6B via sentence-transformers)
+embed = ["sentence-transformers>=3.0", "torch>=2.2"]
+# Better PDF parsing (layout + tables)
+docling = ["docling>=2.0"]
+# Postgres + pgvector store
+pg = ["psycopg[binary]>=3.1", "pgvector>=0.3"]
+dev = ["pytest>=8.0", "reportlab>=4.0"]
+all = ["provenance[embed,docling,pg,dev]"]
+
+[project.scripts]
+provenance = "provenance.cli:cli"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

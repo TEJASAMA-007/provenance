@@ -1,1 +1,56 @@
-# provenance
+# Provenance
+
+Ask questions about PDFs and get answers with page citations. The twist is that I built the evaluation first: every change to parsing, chunking or retrieval gets measured against a golden set of questions, so I can say how good retrieval is, not just that it works.
+
+**Status:** Phase 1 (ingestion + retrieval + eval harness) done. Answer generation with citations is next.
+
+## How it works
+
+```
+PDFs ──parse──▶ pages ──chunk──▶ chunks ──embed──▶ vectors ──▶ store (numpy / pgvector)
+                                                                   │
+question ──embed──────────────────────────────────────────▶ top-k search
+                                                                   │
+golden set (question → correct pages) ─────────▶ recall@k, MRR ◀──┘
+```
+
+- **Parsing:** pdfplumber by default, Docling optional (handles tables and layout much better)
+- **Chunking:** paragraph-aware, ~200 words with 40 words of overlap, never crosses a page, so each chunk has one page to cite
+- **Embeddings:** Qwen3-Embedding-0.6B, plus a TF-IDF baseline to compare against
+- **Storage:** in-memory numpy for experiments, Postgres + pgvector (HNSW) for the real thing
+- **Eval:** recall@1/3/5/10 and MRR, labelled at page level so labels survive chunking changes
+
+## Quick start
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"            # core + tests
+pip install -e ".[embed]"          # Qwen embeddings (downloads ~1.2 GB the first time)
+
+# put PDFs in data/pdfs/, then write data/golden/golden.jsonl (see golden.example.jsonl)
+provenance ingest data/pdfs --out indexes/tfidf --embedder tfidf
+provenance ingest data/pdfs --out indexes/qwen  --embedder qwen
+
+provenance search indexes/qwen "What was total revenue in FY25?"
+provenance eval indexes/tfidf data/golden/golden.jsonl
+provenance eval indexes/qwen  data/golden/golden.jsonl --show-misses
+
+pytest
+```
+
+## Results
+
+| Setup | recall@1 | recall@5 | MRR@10 |
+|---|---|---|---|
+| TF-IDF baseline | – | – | – |
+| Qwen3-Embedding-0.6B | – | – | – |
+
+(Filled in as I run experiments on the real golden set.)
+
+## Roadmap
+
+- [x] Phase 0: golden set format and metrics
+- [x] Phase 1: parse, chunk, embed, store, retrieve, evaluate
+- [ ] Phase 2: answers with page citations, scored for faithfulness
+- [ ] Phase 3: FastAPI + UI, Docker Compose, live demo
+- [ ] Phase 4: hybrid search (BM25 + vectors), reranker, table questions via DuckDB
