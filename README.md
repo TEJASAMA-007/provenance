@@ -38,6 +38,38 @@ provenance eval indexes/qwen  data/golden/golden.jsonl --show-misses
 pytest
 ```
 
+## Use it from Claude or Cursor (MCP)
+
+Provenance also runs as an MCP server, so an AI assistant can search your documents directly and cite the pages it used.
+
+```bash
+pip install -e ".[mcp]"
+provenance-mcp indexes/qwen        # or set PROVENANCE_INDEX
+```
+
+Tools it exposes:
+
+| Tool | What it does |
+|---|---|
+| `search_documents(query, k)` | top-k passages with doc, page and score |
+| `list_documents()` | what's indexed, with page and chunk counts |
+| `read_page(doc_id, page)` | full text of one page, for reading around a hit |
+
+Claude Desktop config (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "provenance": {
+      "command": "provenance-mcp",
+      "env": { "PROVENANCE_INDEX": "/absolute/path/to/indexes/qwen" }
+    }
+  }
+}
+```
+
+There's deliberately no "answer" tool. The client is already an LLM, so the server hands it the evidence with page numbers and lets it write the answer. No API key needed on the server side.
+
 ## Results
 
 | Setup | recall@1 | recall@5 | MRR@10 |
@@ -54,4 +86,4 @@ pytest
 - [ ] Phase 2: answers with page citations, scored for faithfulness
 - [ ] Phase 3: FastAPI + UI, Docker Compose, live demo
 - [ ] Phase 4: hybrid search (BM25 + vectors), reranker, table questions via DuckDB
-- [ ] MCP server: expose search over your documents to Claude, Cursor and other MCP clients
+- [x] MCP server: expose search over your documents to Claude, Cursor and other MCP clients

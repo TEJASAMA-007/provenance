@@ -1,4 +1,4 @@
-# Walkthrough: how this project works (Phase 0 + 1)
+# Walkthrough: how this project works (Phase 0, Phase 1 and the MCP server)
 
 Read this with the code open next to it. Each section is one file, in the order
 data flows through the system. At the end there are questions an interviewer is
@@ -128,9 +128,43 @@ why (a table that parsed badly, a question using different words than the doc).
 
 ## 9. Tests
 
-`pytest` runs 16 tests. The end-to-end test generates a 3-page PDF, builds an
+`pytest` runs 23 tests. The end-to-end test generates a 3-page PDF, builds an
 index and checks retrieval gets every question right. Run tests after every
 change.
+
+---
+
+## 10. `mcp_server.py`: the MCP server
+
+**What MCP is:** the Model Context Protocol is a standard for AI apps (Claude
+Desktop, Cursor, VS Code and others) to call outside tools. You write a server
+once, and any MCP client can use it. Think of it as USB for AI tools.
+
+**What ours does:** it loads an index and exposes three tools:
+- `search_documents(query, k)`: calls the same `index.search()` the eval uses,
+  returns passages with doc_id, page and score. `k` is capped at 20 so a client
+  can't pull the whole index into its context.
+- `list_documents()`: so the model knows what it can search.
+- `read_page(doc_id, page)`: a chunk is often too short, so the model can read
+  the whole page around a hit. `_join_chunks` stitches the page's chunks back
+  together and drops the words repeated by overlap.
+
+**Design choices to talk about:**
+- *No answer tool.* The client is already an LLM. Giving it evidence plus page
+  numbers is cheaper and lets it combine our results with its own reasoning.
+- *Typed outputs.* Each tool returns a Pydantic model, so the client gets a
+  JSON schema and structured results, not a blob of text.
+- *Errors the model can act on.* Bad input raises `ToolError` with a hint
+  ("call list_documents to see what's indexed"). A plain exception would reach
+  the model as a generic failure and it couldn't recover.
+- *Transport: stdio.* The client launches `provenance-mcp` as a subprocess and
+  talks over stdin/stdout. Nothing to host, nothing exposed on the network.
+
+**Tests:** `tests/test_mcp_server.py` connects a real MCP client to the server
+in-process and calls every tool, including the error cases.
+
+Try it: build an index, add the config from the README to Claude Desktop,
+restart it, and ask "what was revenue last year? cite the page".
 
 ---
 
@@ -175,3 +209,12 @@ terms like product names and numbers, which is why hybrid search is Phase 4.
 **What would you do next?**
 Hybrid BM25 + vector search, a cross-encoder reranker, and routing table
 questions to DuckDB. Each one gets justified by the eval numbers.
+
+**What is MCP and why did you add it?**
+A standard protocol for AI apps to call tools. Wrapping retrieval as an MCP
+server means any assistant (Claude, Cursor) can search my documents and cite
+pages, without me building a separate integration for each.
+
+**Why doesn't the MCP server generate answers?**
+The client is already an LLM. The server's job is good evidence with
+provenance; the client writes the answer. Keeps it fast and key-free.
