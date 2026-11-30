@@ -1,0 +1,93 @@
+"""Step 5: talk to an LLM.
+
+Almost every provider now speaks the same "OpenAI-compatible" chat API, so one
+small client covers all of them. Pick a provider with env vars:
+
+    PROVENANCE_LLM=groq     GROQ_API_KEY=...      (free tier, very fast)
+    PROVENANCE_LLM=gemini   GEMINI_API_KEY=...    (free tier)
+    PROVENANCE_LLM=ollama                         (runs on your laptop, no key)
+
+Override the model with PROVENANCE_LLM_MODEL, or point at any other compatible
+server with PROVENANCE_LLM_BASE_URL + PROVENANCE_LLM_API_KEY.
+
+We call the HTTP API with `requests` instead of a vendor SDK: one dependency,
+and you can see exactly what goes over the wire.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from dataclasses import dataclass
+from typing import Protocol
+
+
+class LLM(Protocol):
+    model: str
+
+    def chat(self, system: str, user: str) -> str: ...
+
+
+# Defaults are small, cheap models that are good at following instructions.
+# Check each provider's model list if one gets retired.
+PRESETS = {
+    "groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_API_KEY"),
+    "gemini": (
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "gemini-2.5-flash",
+        "GEMINI_API_KEY",
+    ),
+    "ollama": ("http://localhost:11434/v1", "qwen3:4b", None),
+}
+
+
+@dataclass
+class OpenAICompatibleLLM:
+    base_url: str
+    model: str
+    api_key: str | None = None
+    temperature: float = 0.0  # deterministic-ish answers make evals repeatable
+    timeout: float = 60.0
+    max_retries: int = 3
+
+    def chat(self, system: str, user: str) -> str:
+        import requests
+
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        body = {
+            "model": self.model,
+            "temperature": self.temperature,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+        }
+        url = self.base_url.rstrip("/") + "/chat/completions"
+        for attempt in range(self.max_retries):
+            resp = requests.post(url, json=body, headers=headers, timeout=self.timeout)
+            # Free tiers rate-limit hard. Back off and retry on 429 / 5xx.
+            if resp.status_code == 429 or resp.status_code >= 500:
+                wait = float(resp.headers.get("retry-after", 2 ** (attempt + 1)))
+                time.sleep(min(wait, 30))
+                continue
+            resp.raise_for_status()
+            return resp.json()["choices"][0]["message"]["content"] or ""
+        resp.raise_for_status()
+        raise RuntimeError(f"LLM call failed after {self.max_retries} attempts: {resp.status_code}")
+
+
+def get_llm(provider: str | None = None, model: str | None = None) -> LLM:
+    provider = provider or os.environ.get("PROVENANCE_LLM", "ollama")
+    model = model or os.environ.get("PROVENANCE_LLM_MODEL")
+    if provider == "custom" or os.environ.get("PROVENANCE_LLM_BASE_URL"):
+        base_url = os.environ["PROVENANCE_LLM_BASE_URL"]
+        return OpenAICompatibleLLM(base_url, model or "default", os.environ.get("PROVENANCE_LLM_API_KEY"))
+    if provider not in PRESETS:
+        raise ValueError(f"unknown LLM provider {provider!r}; use one of {sorted(PRESETS)} or custom")
+    base_url, default_model, key_var = PRESETS[provider]
+    api_key = os.environ.get(key_var) if key_var else None
+    if key_var and not api_key:
+        raise RuntimeError(f"set {key_var} to use {provider}")
+    return OpenAICompatibleLLM(base_url, model or default_model, api_key)
