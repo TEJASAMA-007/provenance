@@ -1,4 +1,4 @@
-# Walkthrough: how this project works (Phase 0, Phase 1 and the MCP server)
+# Walkthrough: how this project works (Phases 0–2 and the MCP server)
 
 Read this with the code open next to it. Each section is one file, in the order
 data flows through the system. At the end there are questions an interviewer is
@@ -128,7 +128,7 @@ why (a table that parsed badly, a question using different words than the doc).
 
 ## 9. Tests
 
-`pytest` runs 23 tests. The end-to-end test generates a 3-page PDF, builds an
+`pytest` runs 41 tests. The end-to-end test generates a 3-page PDF, builds an
 index and checks retrieval gets every question right. Run tests after every
 change.
 
@@ -165,6 +165,72 @@ in-process and calls every tool, including the error cases.
 
 Try it: build an index, add the config from the README to Claude Desktop,
 restart it, and ask "what was revenue last year? cite the page".
+
+## 11. `llm.py`: talking to an LLM
+
+Groq, Gemini, Ollama, OpenRouter and many others all accept the same
+"OpenAI-compatible" request: POST to `/chat/completions` with a model name and a
+list of messages. So one small client covers all of them, and you switch
+provider with an environment variable (`PROVENANCE_LLM=groq`).
+
+Details worth knowing:
+- **temperature 0**, so the same question gives (nearly) the same answer and
+  eval runs are comparable.
+- **Retries on 429 and 5xx** with backoff. Free tiers rate-limit hard, and an
+  eval run makes dozens of calls.
+- **`requests`, not a vendor SDK.** One dependency, and you can see exactly what
+  is sent. `tests/test_llm.py` runs a tiny fake server on localhost to check the
+  request format and the retry logic, so the tests need no API key.
+
+## 12. `answer.py`: answers with citations
+
+1. Retrieve the top-k passages.
+2. Put them in the prompt numbered `[1]`, `[2]`, ... each with doc and page.
+3. The system prompt says: answer only from these, cite every fact as `[n]`,
+   copy numbers exactly, and if the answer isn't there, reply with one fixed
+   refusal sentence.
+4. `parse_answer` pulls the `[n]` markers out with a regex and maps each to its
+   (doc, page).
+
+**Catching invented citations.** If the model writes `[7]` but only got 5
+passages, that citation is dropped and recorded in `invalid_citations`. That's
+a cheap, exact hallucination check, and it's measured in the eval.
+
+**Why a fixed refusal string?** So refusals can be detected reliably and
+counted, instead of guessing whether "the documents don't say" was a refusal.
+
+**`<think>` tags.** Reasoning models like Qwen3 write their thinking inside
+`<think>...</think>`. That gets stripped before parsing, so a `[9]` the model
+considered while thinking doesn't count as a citation.
+
+## 13. `answer_eval.py`: scoring the answers
+
+Retrieval metrics say whether the right page reached the LLM. These say what
+the LLM did with it. For every golden question it generates an answer and
+records:
+
+| Metric | Meaning |
+|---|---|
+| `correct` | the expected answer is in the reply (all numbers must match; for text, most words) |
+| `citation_hit` | at least one cited page is a correct page |
+| `citation_precision` | share of cited pages that are correct |
+| `invalid_cites` | share of answers citing a source that wasn't given |
+| `false_refusal` | refused although the answer was in the docs |
+| `correct_refusal` | refused on a question marked `"answerable": false` |
+| `faithful` | (with `--judge`) an LLM says every claim is supported by the cited text |
+
+**Why both string match and an LLM judge?** String match is free and
+predictable but misses paraphrases ("Rs 1.6 lakh crore" vs "Rs 1,62,990
+crore"). A judge understands meaning but can be wrong too. Reporting both and
+reading where they disagree (`--show-wrong`) is the honest approach.
+
+**Unanswerable questions.** Add a few questions the documents can't answer,
+with `"answerable": false`. A good system refuses them. Without these, a model
+that makes up confident answers would look just as good as one that doesn't.
+
+**Diagnosing a wrong answer:** check retrieval first. If the right page wasn't
+in the top k (`provenance eval --show-misses`), fix retrieval. If it was there
+and the answer is still wrong, it's a prompt or model problem.
 
 ---
 
@@ -218,3 +284,24 @@ pages, without me building a separate integration for each.
 **Why doesn't the MCP server generate answers?**
 The client is already an LLM. The server's job is good evidence with
 provenance; the client writes the answer. Keeps it fast and key-free.
+
+**How do you stop the model making things up?**
+Three layers: it only sees numbered passages and must cite them; citations are
+checked against what it was given and invented ones are counted; and the golden
+set includes unanswerable questions, so I measure whether it refuses instead of
+guessing.
+
+**How do you evaluate the answers, not just retrieval?**
+Correctness against expected answers, citation hit rate and precision,
+false-refusal rate, correct-refusal rate on unanswerable questions, and an
+optional LLM-as-judge faithfulness score. I compare string match against the
+judge and read where they disagree.
+
+**Why temperature 0?**
+Repeatable eval runs. If the score changes, I want it to be because I changed
+something, not because of sampling noise.
+
+**Which LLM did you use and why?**
+Any OpenAI-compatible provider plugs in. I tested with free tiers (Groq,
+Gemini) and a local model through Ollama, and compared them with the same
+eval. (Fill in your real numbers once you run it.)
