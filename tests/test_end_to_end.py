@@ -49,3 +49,27 @@ def test_cli_ingest_search_eval(pdf_dir, golden_path, tmp_path):
     assert "p3" in r.output
     r = runner.invoke(cli, ["eval", idx, str(golden_path), "--show-misses"])
     assert r.exit_code == 0 and "recall@1=1.000" in r.output, r.output
+
+
+def test_cli_ask_and_eval_answers(pdf_dir, golden_path, tmp_path, monkeypatch):
+    import provenance.cli as cli_mod
+
+    class Fake:
+        model = "fake"
+
+        def chat(self, system, user):
+            return "Total revenue was Rs 4,250 crore [1]." if "revenue" in user.split("Question:")[-1] else \
+                "I couldn't find this in the documents."
+
+    monkeypatch.setattr(cli_mod, "get_llm", lambda *a, **k: Fake())
+    runner = CliRunner()
+    idx = str(tmp_path / "idx")
+    runner.invoke(cli, ["ingest", str(pdf_dir), "--out", idx])
+    r = runner.invoke(cli, ["ask", idx, "What was total revenue?", "-k", "2"])
+    assert r.exit_code == 0, r.output
+    assert "Rs 4,250 crore [1]" in r.output and "acme-ar-2025, page 2" in r.output
+    out = tmp_path / "answers.json"
+    r = runner.invoke(cli, ["eval-answers", idx, str(golden_path), "--save", str(out)])
+    assert r.exit_code == 0, r.output
+    assert "model=fake" in r.output and "false_refusal=0.750" in r.output  # only q1 is about revenue
+    assert out.exists()

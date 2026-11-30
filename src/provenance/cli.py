@@ -3,6 +3,8 @@
     provenance ingest data/pdfs --out indexes/tfidf --embedder tfidf
     provenance search indexes/tfidf "What was total revenue in FY25?"
     provenance eval   indexes/tfidf data/golden/golden.jsonl --show-misses
+    provenance ask    indexes/tfidf "What was total revenue in FY25?" --llm groq
+    provenance eval-answers indexes/tfidf data/golden/golden.jsonl --llm groq --judge
 """
 
 from __future__ import annotations
@@ -13,7 +15,10 @@ from pathlib import Path
 
 import click
 
+from .answer import answer_question, render
+from .answer_eval import evaluate_answers
 from .evaluate import evaluate, load_golden
+from .llm import PRESETS, get_llm
 from .pipeline import ingest_folder, load_index
 
 
@@ -72,6 +77,54 @@ def eval_cmd(index_dir, golden_path, show_misses, save):
                 indent=2,
             )
         )
+
+
+LLM_CHOICES = click.Choice(sorted(PRESETS) + ["custom"])
+
+
+@cli.command()
+@click.argument("index_dir", type=click.Path(exists=True, file_okay=False))
+@click.argument("question")
+@click.option("--llm", "provider", type=LLM_CHOICES, help="Default: $PROVENANCE_LLM or ollama")
+@click.option("--model", help="Override the provider's default model")
+@click.option("-k", default=5, show_default=True, help="Passages given to the LLM")
+@click.option("--show-sources", is_flag=True, help="Print the passages the LLM saw")
+def ask(index_dir, question, provider, model, k, show_sources):
+    """Answer QUESTION from the indexed documents, with page citations."""
+    index = load_index(index_dir)
+    answer = answer_question(question, index.search, get_llm(provider, model), k=k)
+    click.echo(render(answer))
+    if show_sources:
+        click.echo("\nSources given to the model:")
+        for i, h in enumerate(answer.sources, start=1):
+            click.echo(f"  [{i}] {h.chunk.doc_id} p{h.chunk.page}: {h.chunk.text[:120]}...")
+
+
+@cli.command(name="eval-answers")
+@click.argument("index_dir", type=click.Path(exists=True, file_okay=False))
+@click.argument("golden_path", type=click.Path(exists=True, dir_okay=False))
+@click.option("--llm", "provider", type=LLM_CHOICES, help="Default: $PROVENANCE_LLM or ollama")
+@click.option("--model", help="Override the provider's default model")
+@click.option("-k", default=5, show_default=True)
+@click.option("--judge", is_flag=True, help="Also score faithfulness with an LLM judge")
+@click.option("--judge-llm", type=LLM_CHOICES, help="Provider for the judge (default: same as --llm)")
+@click.option("--show-wrong", is_flag=True, help="List answers marked incorrect")
+@click.option("--save", type=click.Path(), help="Write the full report as JSON")
+def eval_answers(index_dir, golden_path, provider, model, k, judge, judge_llm, show_wrong, save):
+    """Generate an answer for every golden question and score it."""
+    index = load_index(index_dir)
+    llm = get_llm(provider, model)
+    judge_model = get_llm(judge_llm or provider) if judge else None
+    report = evaluate_answers(index.search, load_golden(golden_path), llm, k=k, judge=judge_model)
+    click.echo(f"model={llm.model}  " + report.summary())
+    if show_wrong:
+        for r in report.rows:
+            if not r["correct"]:
+                click.echo(f"  WRONG {r['id']}: {r['question']}\n    got: {r['answer'][:200]}\n    want: {r['expected']}")
+    if save:
+        Path(save).parent.mkdir(parents=True, exist_ok=True)
+        Path(save).write_text(json.dumps(
+            {"index": index_dir, "model": llm.model, "metrics": report.metrics, "rows": report.rows}, indent=2))
 
 
 if __name__ == "__main__":
