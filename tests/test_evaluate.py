@@ -39,3 +39,22 @@ def test_load_golden_skips_comments_and_validates(tmp_path):
     p.write_text('{"id":"1","question":"q"}\n')
     with pytest.raises(ValueError, match="g.jsonl:1"):
         load_golden(p)
+
+
+def test_unanswerable_items_load_and_are_skipped_by_retrieval_eval(tmp_path):
+    p = tmp_path / "g.jsonl"
+    p.write_text(
+        '{"id":"1","question":"q","doc_id":"d","pages":[3]}\n'
+        '{"id":"2","question":"not in the docs","answerable":false}\n'
+    )
+    items = load_golden(p)
+    assert [i.answerable for i in items] == [True, False]
+    report = evaluate(lambda q, k: [hit("d", 3)], items, k_values=(1,))
+    assert report.n == 1 and report.recall[1] == 1.0
+
+
+def test_answerable_item_without_pages_rejected(tmp_path):
+    p = tmp_path / "g.jsonl"
+    p.write_text('{"id":"1","question":"q","doc_id":"d","pages":[]}\n')
+    with pytest.raises(ValueError, match="need doc_id and pages"):
+        load_golden(p)

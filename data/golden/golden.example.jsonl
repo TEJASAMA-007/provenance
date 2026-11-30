@@ -1,6 +1,8 @@
 // One question per line. `pages` = every page where the answer can be found (1-based, as your PDF viewer shows).
 // Copy this to golden.jsonl and replace with questions about your own PDFs. Aim for ~50.
 // Mix question types: exact numbers, table lookups, "why" questions, and ones that need two pages.
+// Add a few questions the documents can't answer, marked "answerable": false. The right reply to those is a refusal.
 {"id": "q001", "question": "What was the company's total revenue for the fiscal year?", "answer": "<fill in>", "doc_id": "infosys-ar-2025", "pages": [12]}
 {"id": "q002", "question": "How many employees did the company have at year end?", "answer": "<fill in>", "doc_id": "infosys-ar-2025", "pages": [8, 45]}
 {"id": "q003", "question": "What reasons does management give for the change in operating margin?", "answer": "<fill in>", "doc_id": "infosys-ar-2025", "pages": [30]}
+{"id": "q004", "question": "What will the company's revenue be in 2030?", "answerable": false}

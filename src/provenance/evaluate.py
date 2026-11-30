@@ -36,6 +36,7 @@ class GoldenItem:
     doc_id: str
     pages: list[int]
     answer: str = ""
+    answerable: bool = True  # False = the docs don't contain it; the right reply is a refusal
 
 
 def load_golden(path: str | Path) -> list[GoldenItem]:
@@ -47,12 +48,15 @@ def load_golden(path: str | Path) -> list[GoldenItem]:
             d = json.loads(line)
             items.append(
                 GoldenItem(
-                    id=d["id"], question=d["question"], doc_id=d["doc_id"],
-                    pages=[int(p) for p in d["pages"]], answer=d.get("answer", ""),
+                    id=d["id"], question=d["question"], doc_id=d.get("doc_id", ""),
+                    pages=[int(p) for p in d.get("pages", [])], answer=d.get("answer", ""),
+                    answerable=d.get("answerable", True),
                 )
             )
         except (json.JSONDecodeError, KeyError) as e:
             raise ValueError(f"{path}:{n}: bad golden item ({e})") from e
+        if items[-1].answerable and not (items[-1].doc_id and items[-1].pages):
+            raise ValueError(f"{path}:{n}: answerable items need doc_id and pages")
     return items
 
 
@@ -81,6 +85,7 @@ def evaluate(search_fn, golden: list[GoldenItem], k_values=(1, 3, 5, 10)) -> Eva
     """`search_fn(question, k) -> list[SearchHit]`. Any retriever plugs in here."""
     k_values = sorted(k_values)
     max_k = k_values[-1]
+    golden = [g for g in golden if g.answerable]  # retrieval can't be scored without a target page
     hits_at = {k: 0 for k in k_values}
     rr_sum = 0.0
     rows = []
