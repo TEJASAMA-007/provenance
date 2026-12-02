@@ -1,8 +1,10 @@
 # Provenance
 
+**Live demo: [provenance-rag.vercel.app](https://provenance-rag.vercel.app)** · ask about this project's own docs, or upload a PDF.
+
 Ask questions about PDFs and get answers with page citations. The twist is that I built the evaluation first: every change to parsing, chunking or retrieval gets measured against a golden set of questions, so I can say how good retrieval is, not just that it works.
 
-**Status:** retrieval, eval harness, cited answers and an MCP server are done. A web UI and live demo are next.
+**Status:** retrieval, eval harness, cited answers, an MCP server and a deployed web app are done. Hybrid search and a reranker are next.
 
 ## How it works
 
@@ -43,6 +45,21 @@ provenance eval indexes/qwen  data/golden/golden.jsonl --show-misses
 
 pytest
 ```
+
+## Web app
+
+```bash
+pip install -e ".[dev]"
+export PROVENANCE_LLM=groq GROQ_API_KEY=...    # or gemini / ollama, see below
+uvicorn app:app --reload                       # http://localhost:8000
+```
+
+- **Two sources:** the built-in sample library (this README and the walkthrough, split by section) or your own PDF.
+- **PDFs are read in the browser** with pdf.js; only page text is sent, so big files don't hit the 4.5 MB serverless upload limit and nothing is stored.
+- **BM25 retrieval** on the server: no model download, indexes a few hundred pages in milliseconds. Indexes are cached by content hash, so follow-up questions skip re-indexing.
+- **Clickable citations** open the exact passage the model was given.
+- **API:** `POST /api/ask` with `{"question", "pages"?, "k"?}`, `GET /api/ask?question=` for the sample library, `GET /api/sample`, interactive docs at `/docs`.
+- **Deployed on Vercel** (FastAPI, auto-deploys on every push to `main`). Answers go through Vercel AI Gateway, which signs in with the deployment's own OIDC token, so no API key is stored. A per-IP rate limit protects the AI budget.
 
 ## Ask questions
 
@@ -124,6 +141,6 @@ Answers (k=5):
 - [x] Phase 0: golden set format and metrics
 - [x] Phase 1: parse, chunk, embed, store, retrieve, evaluate
 - [x] Phase 2: answers with page citations, scored for correctness and faithfulness
-- [ ] Phase 3: FastAPI + UI, Docker Compose, live demo
+- [x] Phase 3: FastAPI + web UI, deployed on Vercel
 - [ ] Phase 4: hybrid search (BM25 + vectors), reranker, table questions via DuckDB
 - [x] MCP server: expose search over your documents to Claude, Cursor and other MCP clients

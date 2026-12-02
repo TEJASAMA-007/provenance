@@ -1,4 +1,4 @@
-# Walkthrough: how this project works (Phases 0–2 and the MCP server)
+# Walkthrough: how this project works (Phases 0–3 and the MCP server)
 
 Read this with the code open next to it. Each section is one file, in the order
 data flows through the system. At the end there are questions an interviewer is
@@ -128,7 +128,7 @@ why (a table that parsed badly, a question using different words than the doc).
 
 ## 9. Tests
 
-`pytest` runs 41 tests. The end-to-end test generates a 3-page PDF, builds an
+`pytest` runs 65 tests. The end-to-end test generates a 3-page PDF, builds an
 index and checks retrieval gets every question right. Run tests after every
 change.
 
@@ -232,6 +232,58 @@ that makes up confident answers would look just as good as one that doesn't.
 in the top k (`provenance eval --show-misses`), fix retrieval. If it was there
 and the answer is still wrong, it's a prompt or model problem.
 
+## 14. `bm25.py`: keyword search without a model
+
+BM25 is the ranking formula behind classic search engines. For each query word
+it adds up: how rare the word is across all chunks (idf), how often it appears
+in this chunk (tf, with diminishing returns controlled by `k1`), and a penalty
+for long chunks (controlled by `b`).
+
+Why use it in the web app? A serverless function has to start fast and stay
+small. Qwen3 embeddings need a ~1.2 GB model; BM25 needs nothing and indexes a
+few hundred pages in milliseconds. It's also strong exactly where embeddings
+are weak: exact names, codes and numbers. The tokenizer keeps `4,250` and
+`21.3` as single tokens for that reason.
+
+Phase 4 combines both (hybrid search), and the eval harness will show whether
+it beats each one alone.
+
+## 15. `service.py`: the app's logic, minus the web framework
+
+Everything the web app does lives here as plain functions, so it's tested
+directly without starting a server:
+- **Sample library:** this README and walkthrough, split at each `## ` heading.
+  Each section becomes a "page", so citations point to a section title.
+- **Uploads:** validates the pages the browser sends (types, sizes, limits)
+  and returns clear 400 errors for bad input.
+- **Index cache:** an uploaded document's index is cached by a SHA-256 hash of
+  its text (LRU, 8 entries), so a second question on the same PDF skips
+  re-indexing while the function instance stays warm.
+- **Response:** answer, validated citations, the exact passages the model saw,
+  and timings (`ms_index`, `ms_answer`).
+
+## 16. `app.py` and `web/index.html`: the web app
+
+`app.py` is thin on purpose: routes, a per-IP rate limit, error mapping, and
+choosing the LLM. The LLM call blocks on network I/O, so the async route runs
+it in a thread pool to keep the server responsive.
+
+**Why read the PDF in the browser?** Vercel caps request bodies at 4.5 MB and
+annual reports are often 10–20 MB. pdf.js extracts text page by page in the
+browser, and only that text (usually under 1 MB) is sent. Bonus: no file ever
+reaches the server, so there's nothing to store or delete.
+
+**Deployment (Vercel):**
+- FastAPI is detected automatically from `app.py`; `vercel.json` sets the
+  timeout and which files go into the function bundle.
+- Every push to `main` triggers a production deploy.
+- Answers go through **Vercel AI Gateway**. On Vercel, each request carries a
+  short-lived OIDC token in the `x-vercel-oidc-token` header, and the app uses
+  it as the API key, so no long-lived secret is stored anywhere.
+- When the gateway rejected calls, the logs only said "403". Changing the
+  client to include the provider's error body showed the real cause in one
+  step. Error messages that carry the provider's explanation save hours.
+
 ---
 
 ## Your job for Phase 0: the golden set
@@ -305,3 +357,21 @@ something, not because of sampling noise.
 Any OpenAI-compatible provider plugs in. I tested with free tiers (Groq,
 Gemini) and a local model through Ollama, and compared them with the same
 eval. (Fill in your real numbers once you run it.)
+
+**How did you deploy it, and how do you handle secrets?**
+FastAPI on Vercel, auto-deployed from GitHub. The LLM goes through Vercel AI
+Gateway using the deployment's OIDC token, so there's no API key in the code
+or in environment variables.
+
+**Why BM25 in production instead of embeddings?**
+Cold start and bundle size on serverless. BM25 needs no model, and it's strong
+on exact terms. Embeddings stay in the offline pipeline, and Phase 4 measures
+hybrid against both.
+
+**Why parse PDFs in the browser?**
+The 4.5 MB serverless body limit, and privacy: only text is sent, nothing is
+stored.
+
+**How do you protect a public demo from abuse?**
+Input limits, a per-IP rate limit, the cheapest capable model, and a spending
+cap on the AI Gateway.
