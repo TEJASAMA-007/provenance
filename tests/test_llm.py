@@ -69,3 +69,15 @@ def test_presets_need_their_api_key(monkeypatch):
     assert get_llm("ollama").api_key is None
     with pytest.raises(ValueError):
         get_llm("nope")
+
+
+def test_vercel_preset_takes_gateway_key_oidc_or_explicit_token(monkeypatch):
+    for v in ("PROVENANCE_LLM_BASE_URL", "AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN"):
+        monkeypatch.delenv(v, raising=False)
+    with pytest.raises(RuntimeError, match="AI_GATEWAY_API_KEY or VERCEL_OIDC_TOKEN"):
+        get_llm("vercel")
+    assert get_llm("vercel", api_key="per-request").api_key == "per-request"
+    monkeypatch.setenv("VERCEL_OIDC_TOKEN", "oidc")
+    llm = get_llm("vercel")
+    assert llm.api_key == "oidc" and llm.base_url == "https://ai-gateway.vercel.sh/v1"
+    assert llm.model == "google/gemini-2.5-flash-lite"

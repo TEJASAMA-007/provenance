@@ -6,6 +6,8 @@ small client covers all of them. Pick a provider with env vars:
     PROVENANCE_LLM=groq     GROQ_API_KEY=...      (free tier, very fast)
     PROVENANCE_LLM=gemini   GEMINI_API_KEY=...    (free tier)
     PROVENANCE_LLM=ollama                         (runs on your laptop, no key)
+    PROVENANCE_LLM=vercel   AI_GATEWAY_API_KEY=...  (Vercel AI Gateway; on a Vercel
+                            deployment it signs in with the deployment's OIDC token)
 
 Override the model with PROVENANCE_LLM_MODEL, or point at any other compatible
 server with PROVENANCE_LLM_BASE_URL + PROVENANCE_LLM_API_KEY.
@@ -38,6 +40,11 @@ PRESETS = {
         "GEMINI_API_KEY",
     ),
     "ollama": ("http://localhost:11434/v1", "qwen3:4b", None),
+    "vercel": (
+        "https://ai-gateway.vercel.sh/v1",
+        "google/gemini-2.5-flash-lite",
+        ("AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN"),
+    ),
 }
 
 
@@ -78,7 +85,8 @@ class OpenAICompatibleLLM:
         raise RuntimeError(f"LLM call failed after {self.max_retries} attempts: {resp.status_code}")
 
 
-def get_llm(provider: str | None = None, model: str | None = None) -> LLM:
+def get_llm(provider: str | None = None, model: str | None = None, api_key: str | None = None) -> LLM:
+    """`api_key` overrides the env var, e.g. a per-request OIDC token on Vercel."""
     provider = provider or os.environ.get("PROVENANCE_LLM", "ollama")
     model = model or os.environ.get("PROVENANCE_LLM_MODEL")
     if provider == "custom" or os.environ.get("PROVENANCE_LLM_BASE_URL"):
@@ -86,8 +94,11 @@ def get_llm(provider: str | None = None, model: str | None = None) -> LLM:
         return OpenAICompatibleLLM(base_url, model or "default", os.environ.get("PROVENANCE_LLM_API_KEY"))
     if provider not in PRESETS:
         raise ValueError(f"unknown LLM provider {provider!r}; use one of {sorted(PRESETS)} or custom")
-    base_url, default_model, key_var = PRESETS[provider]
-    api_key = os.environ.get(key_var) if key_var else None
-    if key_var and not api_key:
-        raise RuntimeError(f"set {key_var} to use {provider}")
+    base_url, default_model, key_vars = PRESETS[provider]
+    if isinstance(key_vars, str):
+        key_vars = (key_vars,)
+    key_vars = key_vars or ()
+    api_key = api_key or next((os.environ[v] for v in key_vars if os.environ.get(v)), None)
+    if key_vars and not api_key:
+        raise RuntimeError(f"set {' or '.join(key_vars)} to use {provider}")
     return OpenAICompatibleLLM(base_url, model or default_model, api_key)
