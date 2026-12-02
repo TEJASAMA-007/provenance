@@ -54,10 +54,11 @@ def _rate_limited(ip: str) -> bool:
 
 
 def _llm_for(request: Request):
-    if os.environ.get("VERCEL"):
-        # On Vercel the OIDC token arrives per request in this header.
+    provider = os.environ.get("PROVENANCE_LLM")
+    if os.environ.get("VERCEL") and provider in (None, "", "vercel"):
+        # Default on Vercel: AI Gateway, signed in with the per-request OIDC token.
         return get_llm("vercel", api_key=request.headers.get("x-vercel-oidc-token"))
-    return get_llm()  # PROVENANCE_LLM etc. from the environment
+    return get_llm(provider or None)  # e.g. PROVENANCE_LLM=groq + GROQ_API_KEY
 
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
