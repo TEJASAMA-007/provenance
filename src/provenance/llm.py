@@ -37,7 +37,7 @@ class LLM(Protocol):
 # Defaults are small, cheap models that are good at following instructions.
 # Check each provider's model list if one gets retired.
 PRESETS = {
-    "groq": ("https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_API_KEY"),
+    "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "GROQ_API_KEY"),
     "gemini": (
         "https://generativelanguage.googleapis.com/v1beta/openai",
         "gemini-2.5-flash",
