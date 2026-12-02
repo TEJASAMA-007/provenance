@@ -24,6 +24,10 @@ from dataclasses import dataclass
 from typing import Protocol
 
 
+class LLMError(Exception):
+    """The provider rejected the request or kept failing."""
+
+
 class LLM(Protocol):
     model: str
 
@@ -79,10 +83,11 @@ class OpenAICompatibleLLM:
                 wait = float(resp.headers.get("retry-after", 2 ** (attempt + 1)))
                 time.sleep(min(wait, 30))
                 continue
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                # Include the provider's explanation; it's usually the useful part.
+                raise LLMError(f"{resp.status_code} from {url}: {resp.text[:300]}")
             return resp.json()["choices"][0]["message"]["content"] or ""
-        resp.raise_for_status()
-        raise RuntimeError(f"LLM call failed after {self.max_retries} attempts: {resp.status_code}")
+        raise LLMError(f"gave up after {self.max_retries} attempts: {resp.status_code} {resp.text[:300]}")
 
 
 def get_llm(provider: str | None = None, model: str | None = None, api_key: str | None = None) -> LLM:

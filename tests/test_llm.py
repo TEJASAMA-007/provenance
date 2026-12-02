@@ -17,6 +17,13 @@ def fake_server():
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             state["requests"].append({"path": self.path, "auth": self.headers.get("Authorization"), "body": body})
+            if not self.path.startswith("/v1/"):
+                data = b'{"error": "no such route"}'
+                self.send_response(404)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if state["fail_first"] > 0:
                 state["fail_first"] -= 1
                 self.send_response(429)
@@ -81,3 +88,11 @@ def test_vercel_preset_takes_gateway_key_oidc_or_explicit_token(monkeypatch):
     llm = get_llm("vercel")
     assert llm.api_key == "oidc" and llm.base_url == "https://ai-gateway.vercel.sh/v1"
     assert llm.model == "google/gemini-2.5-flash-lite"
+
+
+def test_client_errors_carry_the_providers_message(fake_server):
+    from provenance.llm import LLMError
+
+    url, state = fake_server
+    with pytest.raises(LLMError, match="404 from"):
+        OpenAICompatibleLLM(url.replace("/v1", "/nope"), "m").chat("s", "hi")
