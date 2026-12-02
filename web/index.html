@@ -283,6 +283,10 @@ footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
   }
 
   setMode("sample");
+
+  // Shareable questions: /?q=how+does+chunking+work
+  const shared = new URLSearchParams(location.search).get("q");
+  if (shared) { $("q").value = shared.slice(0, 500); ask(); }
 })();
 </script>
 </body>
