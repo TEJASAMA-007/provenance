@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provenance</title>
+<meta name="description" content="Ask questions about a PDF and get answers traced to the exact page.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%231d4ed8'/><text x='16' y='23' font-size='19' text-anchor='middle' fill='white' font-family='Georgia,serif'>P</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f7f6f2; --surface: #ffffff; --ink: #1c1b19; --muted: #6b6860; --line: #e4e1d8;
+  --accent: #1d4ed8; --accent-soft: #e6ecfb; --mark: #fdf1c7; --danger: #b42318; --ok: #157347;
+  --radius: 10px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #141412; --surface: #1d1c1a; --ink: #ecebe6; --muted: #a09d94; --line: #33312d;
+    --accent: #7ea2ff; --accent-soft: #1f2a44; --mark: #4a3f17; --danger: #ff8a7a; --ok: #6fd39b;
+    --shadow: none;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #141412; --surface: #1d1c1a; --ink: #ecebe6; --muted: #a09d94; --line: #33312d;
+  --accent: #7ea2ff; --accent-soft: #1f2a44; --mark: #4a3f17; --danger: #ff8a7a; --ok: #6fd39b;
+  --shadow: none;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.6 Inter, system-ui, sans-serif; }
+.wrap { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+h1 { font-family: "Source Serif 4", Georgia, serif; font-weight: 600; font-size: 34px; margin: 0; letter-spacing: -.01em; }
+.tag { color: var(--muted); margin: 4px 0 0; }
+header a { color: var(--muted); font-size: 14px; text-decoration: none; border-bottom: 1px solid var(--line); }
+header a:hover { color: var(--accent); border-color: var(--accent); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px; margin-top: 20px; }
+.label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+.sources { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.src { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; cursor: pointer; background: transparent; color: inherit; text-align: left; font: inherit; }
+.src[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.src strong { display: block; font-weight: 600; }
+.src span { color: var(--muted); font-size: 13px; }
+#fileRow { margin-top: 12px; display: none; align-items: center; gap: 12px; flex-wrap: wrap; }
+#fileRow.show { display: flex; }
+.file-btn { border: 1px dashed var(--line); padding: 10px 14px; border-radius: 8px; cursor: pointer; }
+.file-btn:hover { border-color: var(--accent); }
+#fileStatus { color: var(--muted); font-size: 14px; }
+form { display: flex; gap: 10px; margin-top: 4px; }
+input[type=text] { flex: 1; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
+input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+button.primary { padding: 12px 20px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+:root[data-theme="dark"] button.primary { color: #0b1020; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.primary { color: #0b1020; } }
+button.primary:disabled { opacity: .5; cursor: default; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chip { border: 1px solid var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.chip:hover { color: var(--accent); border-color: var(--accent); }
+#result { display: none; }
+#result.show { display: block; }
+.answer { font-family: "Source Serif 4", Georgia, serif; font-size: 19px; line-height: 1.55; margin: 0; }
+.answer.refused { color: var(--muted); font-style: italic; }
+.cite { display: inline-block; min-width: 20px; padding: 0 5px; margin: 0 1px; border-radius: 5px; background: var(--accent-soft); color: var(--accent); font: 600 12px/18px Inter, sans-serif; vertical-align: 3px; cursor: pointer; border: 0; }
+.cite:hover, .cite.active { background: var(--accent); color: var(--surface); }
+.refs { list-style: none; padding: 0; margin: 16px 0 0; border-top: 1px solid var(--line); }
+.refs li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; display: flex; gap: 10px; cursor: pointer; }
+.refs li:hover .where { color: var(--accent); }
+.refs .n { color: var(--accent); font-weight: 600; min-width: 26px; }
+.refs .where { color: var(--ink); }
+.passage { margin-top: 14px; padding: 14px 16px; background: var(--bg); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; font-size: 14px; white-space: pre-wrap; display: none; max-height: 320px; overflow: auto; }
+.passage.show { display: block; }
+.passage .head { font-weight: 600; margin-bottom: 6px; white-space: normal; }
+mark { background: var(--mark); color: inherit; padding: 0 1px; border-radius: 2px; }
+.meta { margin-top: 14px; color: var(--muted); font: 12px/1.6 "JetBrains Mono", monospace; }
+.warn { color: var(--danger); font-size: 14px; margin-top: 10px; }
+.error { color: var(--danger); }
+.spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 8px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.how { margin-top: 28px; color: var(--muted); font-size: 14px; }
+.how ol { padding-left: 20px; margin: 8px 0 0; }
+.how li { margin: 4px 0; }
+footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
+@media (max-width: 560px) {
+  .sources { grid-template-columns: 1fr; }
+  form { flex-direction: column; }
+  h1 { font-size: 28px; }
+  .answer { font-size: 17px; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Provenance</h1>
+      <p class="tag">Ask a question about a document. Every answer is traced to the page it came from.</p>
+    </div>
+    <a href="https://github.com/TEJASAMA-007/provenance" target="_blank" rel="noopener">Source on GitHub ↗</a>
+  </header>
+
+  <section class="card">
+    <p class="label">1 · Choose documents</p>
+    <div class="sources" role="group" aria-label="Document source">
+      <button class="src" id="useSample" aria-pressed="true" type="button">
+        <strong>This project's own docs</strong>
+        <span>README + walkthrough. Ask how Provenance works.</span>
+      </button>
+      <button class="src" id="useUpload" aria-pressed="false" type="button">
+        <strong>Your PDF</strong>
+        <span>Read in your browser. Only the text is sent; nothing is stored.</span>
+      </button>
+    </div>
+    <div id="fileRow">
+      <label class="file-btn">Choose a PDF…<input type="file" id="file" accept="application/pdf" hidden></label>
+      <span id="fileStatus">No file yet.</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <p class="label">2 · Ask</p>
+    <form id="askForm">
+      <input type="text" id="q" placeholder="e.g. Why is evaluation built before the chatbot?" maxlength="500" autocomplete="off" required>
+      <button class="primary" id="askBtn" type="submit">Ask</button>
+    </form>
+    <div class="chips" id="chips"></div>
+  </section>
+
+  <section class="card" id="result" aria-live="polite">
+    <p class="label">Answer</p>
+    <div id="answerBox"></div>
+    <ol class="refs" id="refs"></ol>
+    <div class="passage" id="passage"></div>
+    <div class="meta" id="meta"></div>
+  </section>
+
+  <section class="how">
+    <strong>How it works</strong>
+    <ol>
+      <li>The document is split into chunks that never cross a page, so every chunk has one page to cite.</li>
+      <li>BM25 keyword search picks the most relevant chunks for your question.</li>
+      <li>An LLM answers <em>only</em> from those numbered chunks and must cite them like [1]. Citations to chunks it wasn't given are dropped and counted.</li>
+      <li>If the answer isn't in the document, it says so instead of guessing.</li>
+    </ol>
+  </section>
+
+  <footer>Built by Sai Tejeshwar Reddy · retrieval, evaluation harness and MCP server in the <a href="https://github.com/TEJASAMA-007/provenance" target="_blank" rel="noopener">repo</a>.</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const MAX_CHARS = 3_900_000;
+
+  let mode = "sample";
+  let uploaded = null; // { name, pages: [{doc_id, page, text}] }
+  let last = null;
+
+  const SAMPLE_Q = [
+    "Why is evaluation built before the chatbot?",
+    "How does chunking work, and why do chunks never cross pages?",
+    "What does the MCP server expose?",
+    "How are invented citations caught?",
+  ];
+  const UPLOAD_Q = ["What is this document about?", "What are the key numbers mentioned?", "What risks are described?"];
+
+  function renderChips() {
+    const list = mode === "sample" ? SAMPLE_Q : UPLOAD_Q;
+    $("chips").innerHTML = list.map((q) => `<button type="button" class="chip">${esc(q)}</button>`).join("");
+    $("chips").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => { $("q").value = b.textContent; ask(); }));
+  }
+
+  function setMode(m) {
+    mode = m;
+    $("useSample").setAttribute("aria-pressed", m === "sample");
+    $("useUpload").setAttribute("aria-pressed", m === "upload");
+    $("fileRow").classList.toggle("show", m === "upload");
+    $("q").placeholder = m === "sample" ? "e.g. Why is evaluation built before the chatbot?" : "Ask something about your PDF";
+    renderChips();
+  }
+  $("useSample").addEventListener("click", () => setMode("sample"));
+  $("useUpload").addEventListener("click", () => setMode("upload"));
+
+  // ---- PDF text extraction in the browser (pdf.js) ----
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  }
+  $("file").addEventListener("change", async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    if (!window.pdfjsLib) { $("fileStatus").innerHTML = '<span class="error">PDF reader failed to load. Check your connection.</span>'; return; }
+    uploaded = null;
+    const docId = f.name.replace(/\.pdf$/i, "").slice(0, 100) || "document";
+    try {
+      const pdf = await pdfjsLib.getDocument({ data: await f.arrayBuffer() }).promise;
+      const pages = [];
+      let chars = 0;
+      for (let i = 1; i <= pdf.numPages; i++) {
+        $("fileStatus").innerHTML = `<span class="spinner"></span>Reading page ${i} of ${pdf.numPages}…`;
+        const content = await (await pdf.getPage(i)).getTextContent();
+        let text = "";
+        for (const item of content.items) { text += item.str + (item.hasEOL ? "\n" : " "); }
+        text = text.replace(/[ \t]+/g, " ").trim();
+        chars += text.length;
+        if (chars > MAX_CHARS) { $("fileStatus").innerHTML = `<span class="error">Stopped at page ${i - 1}: document text is too large for the demo.</span>`; break; }
+        pages.push({ doc_id: docId, page: i, text });
+      }
+      const withText = pages.filter((p) => p.text).length;
+      if (!withText) { $("fileStatus").innerHTML = '<span class="error">No text found. This looks like a scanned PDF.</span>'; return; }
+      uploaded = { name: f.name, pages };
+      if (chars <= MAX_CHARS) $("fileStatus").textContent = `${f.name}: ${pages.length} pages ready (${withText} with text).`;
+    } catch (err) {
+      $("fileStatus").innerHTML = `<span class="error">Couldn't read that PDF (${esc(err.message || err)}).</span>`;
+    }
+  });
+
+  // ---- Ask ----
+  $("askForm").addEventListener("submit", (e) => { e.preventDefault(); ask(); });
+
+  async function ask() {
+    const question = $("q").value.trim();
+    if (!question) return;
+    if (mode === "upload" && !uploaded) { $("fileStatus").innerHTML = '<span class="error">Choose a PDF first.</span>'; return; }
+    $("askBtn").disabled = true;
+    $("result").classList.add("show");
+    $("answerBox").innerHTML = '<p class="answer"><span class="spinner"></span>Searching and answering…</p>';
+    $("refs").innerHTML = ""; $("meta").textContent = ""; $("passage").classList.remove("show");
+    try {
+      const body = { question, k: 5 };
+      if (mode === "upload") body.pages = uploaded.pages;
+      const res = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({ error: `Server error (${res.status})` }));
+      if (!res.ok) throw new Error(data.error || `Server error (${res.status})`);
+      last = data;
+      render(data);
+    } catch (err) {
+      $("answerBox").innerHTML = `<p class="answer error">${esc(err.message || err)}</p>`;
+    } finally {
+      $("askBtn").disabled = false;
+    }
+  }
+
+  function where(s, unit) {
+    return unit === "section" ? `${s.doc_id} · ${s.title || "section " + s.page}` : `${s.doc_id} · page ${s.page}`;
+  }
+
+  function render(d) {
+    const unit = d.meta.unit;
+    const valid = new Set(d.citations.map((c) => c.n));
+    const html = esc(d.answer).replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (m, nums) =>
+      nums.split(",").map((x) => {
+        const n = parseInt(x, 10);
+        return valid.has(n) ? `<button type="button" class="cite" data-n="${n}">${n}</button>` : "";
+      }).join(""));
+    $("answerBox").innerHTML = `<p class="answer${d.refused ? " refused" : ""}">${html}</p>` +
+      (d.invalid_citations.length ? `<p class="warn">Dropped ${d.invalid_citations.length} citation(s) to sources the model was never given.</p>` : "");
+    $("refs").innerHTML = d.citations.map((c) =>
+      `<li data-n="${c.n}"><span class="n">[${c.n}]</span><span class="where">${esc(where(c, unit))}</span></li>`).join("");
+    $("answerBox").querySelectorAll(".cite").forEach((b) => b.addEventListener("click", () => show(+b.dataset.n)));
+    $("refs").querySelectorAll("li").forEach((li) => li.addEventListener("click", () => show(+li.dataset.n)));
+    const m = d.meta;
+    $("meta").textContent = `retrieval: ${m.retriever} over ${m.chunks} chunks · model: ${m.model} · index ${m.ms_index} ms${m.index_cached ? " (cached)" : ""} · answer ${m.ms_answer} ms`;
+    if (d.citations.length) show(d.citations[0].n);
+  }
+
+  function highlight(text, question) {
+    const words = [...new Set(question.toLowerCase().match(/[a-z0-9]{4,}/g) || [])];
+    const plain = text.replace(/\*\*|`/g, "").replace(/(^|\s)#{1,6}\s/g, "$1");
+    let out = esc(plain);
+    for (const w of words) out = out.replace(new RegExp(`\\b(${w}[a-z]*)`, "gi"), "<mark>$1</mark>");
+    return out;
+  }
+
+  function show(n) {
+    const s = last && last.sources.find((x) => x.n === n);
+    if (!s) return;
+    document.querySelectorAll(".cite").forEach((b) => b.classList.toggle("active", +b.dataset.n === n));
+    $("passage").innerHTML = `<div class="head">[${n}] ${esc(where(s, last.meta.unit))}</div>${highlight(s.text, last.question)}`;
+    $("passage").classList.add("show");
+  }
+
+  setMode("sample");
+})();
+</script>
+</body>
+</html>
